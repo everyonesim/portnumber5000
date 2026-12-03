@@ -43,7 +43,7 @@
 <body>
 <canvas id="canvas" width="800" height="600" tabindex="-1"></canvas>
 <div id="hud"></div>
-<div id="loading"><div id="ls-stage"><div id="ls-screens"></div><img id="ls-logo" src="https://playgta5.org/b/8b0b5899ed/title/logo.png" alt=""><div id="ls-bars"><div id="modes" class="ls-bar"><button data-act="back"></button><button data-act="map5"></button><button data-act="map6"></button><button data-act="sandbox"></button><button data-act="chromebook"></button><button data-act="story"></button></div><div class="ls-bar"><span id="label">Starting...</span><span id="pct">0%</span><i class="ls-spin"></i></div></div></div><div id="ls-log"><div id="data"></div><div id="console"></div></div><div id="bar"><div id="fill"></div></div></div>
+<div id="loading"><div id="ls-stage"><div id="ls-screens"></div><img id="ls-logo" src="/b/8b0b5899ed/title/logo.png" alt=""><div id="ls-bars"><div id="modes" class="ls-bar"><button data-act="back"></button><button data-act="map5"></button><button data-act="map6"></button><button data-act="sandbox"></button><button data-act="chromebook"></button><button data-act="story"></button></div><div class="ls-bar"><span id="label">Starting...</span><span id="pct">0%</span><i class="ls-spin"></i></div></div></div><div id="ls-log"><div id="data"></div><div id="console"></div></div><div id="bar"><div id="fill"></div></div></div>
 <div id="fps"></div>
 <script type="module">
 // Page of the browser build. The engine runs in a dedicated worker (loader.js: its "main thread", where the static constructors and
@@ -298,7 +298,9 @@ showModes();
 		if (waitingChoice) { if (!startMode) { lastActivity = performance.now(); return; } waitingChoice = false; label.textContent = lastLabel; }
 		const quiet = (performance.now() - lastActivity) / 1000;
 		if (quiet > 30) {
-			label.textContent = 'No progress for ' + (quiet | 0) + ' s' + (lastLabel ? ' (last step: ' + lastLabel + ')' : '') + ': the device may be out of memory. Close other tabs, or reload.';
+			label.textContent = 'No progress for ' + (quiet | 0) + ' s' + (lastLabel ? ' (last step: ' + lastLabel + ')' : '') + (lastLabel
+				? ': the download or the engine stalled. Reload; if it stops in the same place every time, something on the network is cutting it.'
+				: ': nothing was downloaded at all, so this is not memory. This host is not serving the engine files - run "python3 server.py" and open http://localhost:5000.');
 			label.style.color = '#e96';
 			if (quiet - stallLogged > 30) { stallLogged = quiet; postLog('[page] STALL: no progress for ' + (quiet | 0) + ' s, last step "' + lastLabel + '", shown ' + shown.toFixed(0) + '%'); }
 		} else if (stallLogged) { stallLogged = 0; label.style.color = ''; }
@@ -410,12 +412,32 @@ const ENGINE_ARGS = ['-fastscriptcore'];
 // wait added 15 ms to a frame. An empty callback; nothing else on this thread runs while the game plays.
 setInterval(() => {}, 1);
 const worker = new Worker(BASE + '/loader.js?v=chromebook-hdr-20261013-1');
+// Preflight: this file is only the page. The engine (loader.js, game.wasm) and the game data (/data/) are served by the host,
+// and a host that does not have them leaves the bar at 0 % (creeping to ~6 %) until the stall watchdog below wrongly blames
+// memory. Ask for the three files the engine cannot start without and say which one is missing.
+(async () => {
+	for (const [url, what] of [[BASE + '/loader.js', 'engine loader'], [BASE + '/game.wasm', 'engine (game.wasm)'], ['/data/bootset.json', 'game data']]) {
+		let ok = false, note = '';
+		try { const r = await fetch(url, { method: 'HEAD', cache: 'no-store' }); ok = r.ok; note = 'HTTP ' + r.status; }
+		catch (e) { note = 'network error: ' + ((e && e.message) || e); }
+		if (ok) continue;
+		const el = document.getElementById('label');
+		if (!el) return;
+		el.textContent = 'This host is missing the ' + what + ' (' + url + ': ' + note + '). This page is only the shell: run "python3 server.py" and open http://localhost:5000';
+		el.style.color = '#e66';
+		return;
+	}
+})();
 	worker.onmessage = (ev) => {
 		if (ev.data.hud) hud.textContent = ev.data.hud;
 		if (ev.data.input) installInput(ev.data.input.memory, ev.data.input.block);
 		if (ev.data.audio) { audioPending = ev.data.audio; tryStartAudio(); }
 	};
-	worker.onerror = (e) => { hud.textContent = 'worker error: ' + e.message; };
+	worker.onerror = (e) => {
+		hud.style.color = '#f66';
+		hud.textContent = 'The engine worker did not start: ' + (e.message || ('could not load ' + BASE + '/loader.js from this host')) +
+			'. This page is only the shell: run "python3 server.py" and open http://localhost:5000';
+	};
 	worker.postMessage({
 		canvas: offscreen,
 		base: BASE,
