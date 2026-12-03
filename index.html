@@ -381,6 +381,14 @@ function showLauncher(detail) {
 	el.style.display = 'flex';
 }
 
+if (!crossOriginIsolated && 'serviceWorker' in navigator && location.protocol !== 'file:') {
+	// GitHub Pages cannot send COOP/COEP, so sw.js re-serves every response with them and the page reloads once
+	// into an isolated context. Hosts that can send headers (_worker.js, server.py) never get here.
+	navigator.serviceWorker.register('sw.js', { scope: './' })
+		.then(() => navigator.serviceWorker.ready)
+		.then(() => { if (!sessionStorage.getItem('coi')) { sessionStorage.setItem('coi', '1'); location.reload(); } })
+		.catch(() => {});
+}
 if (!crossOriginIsolated) {
 	document.getElementById('label').textContent = 'not cross-origin isolated: open the page over https (or localhost); the server sends COOP/COEP';
 	document.getElementById('label').style.color = '#e66';
