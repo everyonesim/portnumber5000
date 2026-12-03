@@ -302,6 +302,10 @@ showModes();
 				? ': the download or the engine stalled. Reload; if it stops in the same place every time, something on the network is cutting it.'
 				: ': nothing was downloaded at all, so this is not memory. This host is not serving the engine files - run "python3 server.py" and open http://localhost:5000.');
 			label.style.color = '#e96';
+			// A static host serves the engine from this repo and the boot archives from the game-assets branch mirror. That
+			// mirror is only the ~555 MB the engine reads on boot, and the engine wants far more than that, so if it stalls
+			// here the launcher is the honest way in instead of a dead bar.
+			showLauncher('stalled at ' + shown.toFixed(0) + '% (last step: ' + (lastLabel || 'nothing downloaded') + '): the boot archive mirror does not cover what the engine asked for next');
 			if (quiet - stallLogged > 30) { stallLogged = quiet; postLog('[page] STALL: no progress for ' + (quiet | 0) + ' s, last step "' + lastLabel + '", shown ' + shown.toFixed(0) + '%'); }
 		} else if (stallLogged) { stallLogged = 0; label.style.color = ''; }
 	}, 2000);
@@ -363,7 +367,12 @@ addEventListener('pagehide', () => { try { new BroadcastChannel('game-io').postM
 // Earlier versions cached the game data with a service worker (sw.js) and the Cache API: remove both, the io worker keeps its own store (io_worker.js).
 async function dropOldCache() {
 	try {
-		if ('serviceWorker' in navigator) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+		if ('serviceWorker' in navigator) for (const r of await navigator.serviceWorker.getRegistrations()) {
+			// keep sw.js: it is what makes this page cross-origin isolated, and a worker script fetched without COEP is
+			// refused by an isolated document
+			const u = r.active ? r.active.scriptURL : (r.waiting || r.installing || {}).scriptURL || '';
+			if (!/\/sw\.js$/.test(u)) await r.unregister();
+		}
 		if (window.caches) for (const k of await caches.keys()) if (k.startsWith('gamedata')) await caches.delete(k);
 	} catch (e) { console.warn('could not remove the old cache: ' + e); }
 }
