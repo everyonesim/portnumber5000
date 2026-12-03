@@ -14,6 +14,8 @@
 // Hosts that can proxy (_worker.js on Cloudflare Pages, server.py locally) are already cross-origin isolated, so
 // index.html never registers this worker there and the live upstream data is used instead.
 
+const SCOPE = self.location.pathname.replace(/\/sw\.js$/, '');		// '' at the domain root, '/portnumber5000' on a project site
+const DATA_PREFIX = SCOPE + '/data/';
 const GITHUB = self.location.hostname.endsWith('.github.io');
 const ACCOUNT = GITHUB ? self.location.hostname.split('.')[0] : 'everyonesim';
 const REPO = GITHUB ? (self.location.pathname.split('/')[1] || 'portnumber5000') : 'portnumber5000';
@@ -75,7 +77,7 @@ async function readRange(idx, path, a, b) {
 }
 
 async function dataResponse(req, url) {
-	const path = decodeURIComponent(url.pathname.slice('/data/'.length));
+	const path = decodeURIComponent(url.pathname.slice(DATA_PREFIX.length));
 	if (JSON_FILES.includes(path)) return fetch(MIRROR + path, { cache: 'force-cache' });
 	if (path.startsWith('batchc/')) return new Response('', { status: 404 });	// not prebuilt: the engine falls back to POST batch
 	const idx = await getIndex();
@@ -119,8 +121,8 @@ self.addEventListener('fetch', (event) => {
 	const req = event.request;
 	const url = new URL(req.url);
 	if (url.origin !== self.location.origin) return;		// raw.githubusercontent and friends: untouched
-	if (url.pathname.startsWith('/data/')) { event.respondWith(dataResponse(req, url)); return; }
-	if (url.pathname === '/log') { event.respondWith(new Response('', { status: 204 })); return; }
+	if (url.pathname.startsWith(DATA_PREFIX)) { event.respondWith(dataResponse(req, url)); return; }
+	if (url.pathname === SCOPE + '/log') { event.respondWith(new Response('', { status: 204 })); return; }
 	event.respondWith(fetch(req).then((res) => {
 		if (res.status === 0) return res;
 		const headers = new Headers(res.headers);
