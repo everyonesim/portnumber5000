@@ -1,0 +1,38 @@
+# Alternative host for the same repo. Netlify can send COOP/COEP and proxy the
+# upstream server-side, which is what GitHub Pages cannot do.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Cross-Origin-Opener-Policy = "same-origin"
+    Cross-Origin-Embedder-Policy = "require-corp"
+    Cross-Origin-Resource-Policy = "same-origin"
+
+[[redirects]]
+  from = "/b/*"
+  to = "https://playgta5.org/b/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/data/*"
+  to = "https://playgta5.org/data/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/game/*"
+  to = "https://playgta5.org/game/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/shaders*"
+  to = "https://playgta5.org/shaders:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/log"
+  to = "https://playgta5.org/log"
+  status = 200
+  force = true
