@@ -14,6 +14,7 @@
 // Hosts that can proxy (_worker.js on Cloudflare Pages, server.py locally) are already cross-origin isolated, so
 // index.html never registers this worker there and the live upstream data is used instead.
 
+const MISSES = new Map();		// data the engine asked for that the mirror does not hold: path -> [first, last, requests]
 const SCOPE = self.location.pathname.replace(/\/sw\.js$/, '');		// '' at the domain root, '/portnumber5000' on a project site
 const DATA_PREFIX = SCOPE + '/data/';
 const GITHUB = self.location.hostname.endsWith('.github.io');
@@ -121,6 +122,7 @@ self.addEventListener('fetch', (event) => {
 	const req = event.request;
 	const url = new URL(req.url);
 	if (url.origin !== self.location.origin) return;		// raw.githubusercontent and friends: untouched
+	if (url.pathname === SCOPE + '/__miss') { event.respondWith(Response.json([...MISSES].map(([path, v]) => ({ path, first: v[0], last: v[1], n: v[2] })).sort((a, b) => b.n - a.n))); return; }
 	if (url.pathname.startsWith(DATA_PREFIX)) { event.respondWith(dataResponse(req, url)); return; }
 	if (url.pathname === SCOPE + '/log') { event.respondWith(new Response('', { status: 204 })); return; }
 	event.respondWith(fetch(req).then((res) => {

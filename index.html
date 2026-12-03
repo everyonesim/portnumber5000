@@ -309,6 +309,21 @@ showModes();
 			if (quiet - stallLogged > 30) { stallLogged = quiet; postLog('[page] STALL: no progress for ' + (quiet | 0) + ' s, last step "' + lastLabel + '", shown ' + shown.toFixed(0) + '%'); }
 		} else if (stallLogged) { stallLogged = 0; label.style.color = ''; }
 	}, 2000);
+	// What the mirror cannot serve: the service worker answers the engine's reads from the game-assets branch, and this
+	// lists every path it had to refuse. Shown on the bar, because a missing archive block is what stops the engine.
+	let missShown = 0;
+	setInterval(async () => {
+		if (ready) return;
+		try {
+			const miss = await (await fetch('./__miss', { cache: 'no-store' })).json();
+			window.__MISSES = miss;
+			if (miss && miss.length) {
+				missShown = miss.reduce((n, m) => n + m.n, 0);
+				label.textContent = 'Mirror is missing ' + miss.length + ' game file' + (miss.length > 1 ? 's' : '') + ' (' + missShown + ' reads): ' + miss[0].path;
+				label.style.color = '#e96';
+			}
+		} catch (e) { /* no service worker: nothing to report */ }
+	}, 3000);
 	const progressTimer = setInterval(() => {
 		const now = performance.now();
 		while (samples.length && now - samples[0][0] > 3000) samples.shift();
