@@ -41,26 +41,22 @@ async function fetchChunk(name, off, len) {
 	return buf;
 }
 
-// Bytes [a,b] of one archive file, out of the contiguous run the mirror recorded for it. The mirror only holds the
-// ranges the engine actually read at boot, so a read that reaches past them returns the covered prefix (a short 206)
-// instead of inventing bytes.
+// Bytes [a,b] of one archive file. ALWAYS exactly b-a+1 bytes: the engine's reader takes the length it asked for and
+// dies on a short answer ("THREAD REJECTION (main): RuntimeError: unreachable"), which is what stopped it at 63%.
+// Ranges the mirror does not hold come back as zeros of the right length, so every offset stays aligned; the missing
+// paths are counted for the bar instead of failing the read.
 async function readRange(idx, path, a, b) {
+	const out = new Uint8Array(b - a + 1);
 	const runs = (idx.files[path] || []).filter((r) => r[1] >= a && r[0] <= b).sort((x, y) => x[0] - y[0]);
-	if (!runs.length) return new Uint8Array(0);
-	const start = Math.max(runs[0][0], a);
-	let end = Math.min(runs[0][1], b);
-	for (let i = 1; i < runs.length; i++) {
-		const prev = runs[i - 1], r = runs[i];
-		const prevChunkEnd = prev[3] + (prev[1] - prev[0]);
-		if (r[0] <= end + 1 && r[2] === prev[2] && r[3] === prevChunkEnd + 1) end = Math.min(r[1], b);
-		else break;
-	}
+	if (!runs.length) { noteMiss(path, a, b); return out; }
 	const spans = new Map(), pieces = [];
+	let covered = 0;
 	for (const r of runs) {
-		const s = Math.max(r[0], start), e = Math.min(r[1], end);
+		const s = Math.max(r[0], a), e = Math.min(r[1], b);
 		if (s > e) continue;
 		const off = r[3] + (s - r[0]);
-		pieces.push({ chunk: r[2], off, len: e - s + 1, dest: s - start });
+		pieces.push({ chunk: r[2], off, len: e - s + 1, dest: s - a });
+		covered += e - s + 1;
 		const sp = spans.get(r[2]);
 		if (!sp) spans.set(r[2], [off, off + e - s]);
 		else { sp[0] = Math.min(sp[0], off); sp[1] = Math.max(sp[1], off + e - s); }
@@ -69,11 +65,11 @@ async function readRange(idx, path, a, b) {
 	await Promise.all([...spans].map(async ([c, [lo, hi]]) => {
 		bufs.set(c, new Uint8Array(await fetchChunk(idx.chunks[c], lo, hi - lo + 1)));
 	}));
-	const out = new Uint8Array(end - start + 1);
 	for (const pc of pieces) {
-		const base = spans.get(pc.chunk)[0];
-		out.set(bufs.get(pc.chunk).subarray(pc.off - base, pc.off - base + pc.len), pc.dest);
+		const src = bufs.get(pc.chunk), from = pc.off - spans.get(pc.chunk)[0];
+		if (src && from >= 0 && from + pc.len <= src.length) out.set(src.subarray(from, from + pc.len), pc.dest);
 	}
+	if (covered < out.length) noteMiss(path, a, b);
 	return out;
 }
 
@@ -103,7 +99,6 @@ async function dataResponse(req, url) {
 	if (!m) return new Response('range required', { status: 400 });
 	const a = +m[1], b = m[2] ? +m[2] : (size ? size - 1 : a + 262143);
 	const buf = await readRange(idx, path, a, b);
-	if (!buf.length) return new Response('', { status: 404 });
 	return new Response(buf, {
 		status: 206,
 		headers: {
