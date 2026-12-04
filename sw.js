@@ -41,6 +41,12 @@ async function fetchChunk(name, off, len) {
 	return buf;
 }
 
+function noteMiss(path, a, b) {
+	const m = MISSES.get(path);
+	if (m) { m[0] = Math.min(m[0], a); m[1] = Math.max(m[1], b); m[2]++; }
+	else MISSES.set(path, [a, b, 1]);
+}
+
 // Bytes [a,b] of one archive file. ALWAYS exactly b-a+1 bytes: the engine's reader takes the length it asked for and
 // dies on a short answer ("THREAD REJECTION (main): RuntimeError: unreachable"), which is what stopped it at 63%.
 // Ranges the mirror does not hold come back as zeros of the right length, so every offset stays aligned; the missing
