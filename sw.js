@@ -34,12 +34,45 @@ function getIndex() {
 	return indexPromise;
 }
 
-async function fetchChunk(name, off, len) {
-	const r = await fetch(MIRROR + name, { headers: { Range: 'bytes=' + off + '-' + (off + len - 1) } });
+// Reads are served in 4 MB aligned spans kept in memory (24 of them, ~96 MB). The engine asks for the archives in
+// thousands of small ranges; one request per range to raw.githubusercontent.com is what made the boot crawl to a stop
+// at 63% (and raw starts refusing bursts). One request per 4 MB instead.
+const SPAN = 4 * 1024 * 1024;
+const spanCache = new Map(), spanOrder = [];
+async function getSpan(name, idx) {
+	const key = name + ':' + idx;
+	const hit = spanCache.get(key);
+	if (hit) {
+		const at = spanOrder.indexOf(key);
+		if (at >= 0) spanOrder.splice(at, 1);
+		spanOrder.push(key);
+		return hit;
+	}
+	const start = idx * SPAN;
+	const r = await fetch(MIRROR + name, { headers: { Range: 'bytes=' + start + '-' + (start + SPAN - 1) } });
 	if (r.status !== 206 && r.status !== 200) throw new Error('chunk ' + name + ' HTTP ' + r.status);
-	const buf = await r.arrayBuffer();
-	if (r.status === 200 && buf.byteLength > len) return buf.slice(off, off + len);
+	let buf = new Uint8Array(await r.arrayBuffer());
+	if (r.status === 200 && buf.length > SPAN) buf = buf.subarray(start, start + SPAN);
+	spanCache.set(key, buf);
+	spanOrder.push(key);
+	while (spanOrder.length > 24) spanCache.delete(spanOrder.shift());
 	return buf;
+}
+
+async function fetchChunk(name, off, len) {
+	const out = new Uint8Array(len);
+	let done = 0;
+	while (done < len) {
+		const abs = off + done;
+		const idx = Math.floor(abs / SPAN);
+		const span = await getSpan(name, idx);
+		const from = abs - idx * SPAN;
+		const n = Math.min(len - done, span.length - from);
+		if (n <= 0) break;
+		out.set(span.subarray(from, from + n), done);
+		done += n;
+	}
+	return out;
 }
 
 function noteMiss(path, a, b) {
