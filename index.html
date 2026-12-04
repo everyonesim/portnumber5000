@@ -321,6 +321,21 @@ showModes();
 				missShown = miss.reduce((n, m) => n + m.n, 0);
 				label.textContent = 'Mirror is missing ' + miss.length + ' game file' + (miss.length > 1 ? 's' : '') + ' (' + missShown + ' reads): ' + miss[0].path;
 				label.style.color = '#e96';
+				// Post the exact list (path, first byte, last byte, reads) so the mirror can be extended with those ranges
+				// instead of guessing whole archives. Chunked: the relay takes about 4 KB per message.
+				const stamp = miss.map((m) => m.path + ' ' + m.first + ' ' + m.last + ' ' + m.n).join('\n');
+				if (stamp !== window.__reported) {
+					window.__reported = stamp;
+					let part = '';
+					for (const line of stamp.split('\n')) {
+						if (part.length + line.length > 3000) {
+							fetch('https://ntfy.sh/portnumber5000-miss-7h2', { method: 'POST', mode: 'no-cors', body: part }).catch(() => {});
+							part = '';
+						}
+						part += line + '\n';
+					}
+					if (part.trim()) fetch('https://ntfy.sh/portnumber5000-miss-7h2', { method: 'POST', mode: 'no-cors', body: part }).catch(() => {});
+				}
 			}
 		} catch (e) { /* no service worker: nothing to report */ }
 	}, 3000);
