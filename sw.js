@@ -14,6 +14,7 @@
 // Hosts that can proxy (_worker.js on Cloudflare Pages, server.py locally) are already cross-origin isolated, so
 // index.html never registers this worker there and the live upstream data is used instead.
 
+const ENGINE_LOG = [];		// the engine's own last words: the page and its threads POST them to /log
 const MISSES = new Map();		// data the engine asked for that the mirror does not hold: path -> [first, last, requests]
 const SCOPE = self.location.pathname.replace(/\/sw\.js$/, '');		// '' at the domain root, '/portnumber5000' on a project site
 const DATA_PREFIX = SCOPE + '/data/';
@@ -125,7 +126,18 @@ self.addEventListener('fetch', (event) => {
 	if (url.origin !== self.location.origin) return;		// raw.githubusercontent and friends: untouched
 	if (url.pathname === SCOPE + '/__miss') { event.respondWith(Response.json([...MISSES].map(([path, v]) => ({ path, first: v[0], last: v[1], n: v[2] })).sort((a, b) => b.n - a.n))); return; }
 	if (url.pathname.startsWith(DATA_PREFIX)) { event.respondWith(dataResponse(req, url)); return; }
-	if (url.pathname === SCOPE + '/log') { event.respondWith(new Response('', { status: 204 })); return; }
+	if (url.pathname === SCOPE + '/log') {
+		event.respondWith((async () => {
+			try {
+				const body = await req.text();
+				for (const line of body.split('\n')) if (line.trim()) ENGINE_LOG.push(line.slice(0, 400));
+				while (ENGINE_LOG.length > 400) ENGINE_LOG.shift();
+			} catch (e) { /* ignore */ }
+			return new Response('', { status: 204 });
+		})());
+		return;
+	}
+	if (url.pathname === SCOPE + '/__log') { event.respondWith(new Response(ENGINE_LOG.join('\n'), { headers: { 'Content-Type': 'text/plain' } })); return; }
 	event.respondWith(fetch(req).then((res) => {
 		if (res.status === 0) return res;
 		const headers = new Headers(res.headers);
