@@ -26,7 +26,7 @@ const JSON_FILES = ['manifest.json', 'bootset.json', 'bootset_low.json'];
 let indexPromise = null;
 function getIndex() {
 	if (!indexPromise) {
-		indexPromise = fetch(MIRROR + 'index.json', { cache: 'force-cache' })
+		indexPromise = fetch(MIRROR + 'index.json?v=' + Date.now(), { cache: 'no-store' })	// the mirror grows: never reuse an old index
 			.then((r) => (r.ok ? r.json() : null))
 			.catch(() => null);
 	}
