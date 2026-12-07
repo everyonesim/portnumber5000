@@ -431,7 +431,14 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 		sessionStorage.setItem('swReload', '1');
 		location.reload();
 	});
-	navigator.serviceWorker.register('sw.js', { scope: './', updateViaCache: 'none' })
+	// The worker script URL carries a version. A new URL is a different worker, so the browser installs it at once
+	// instead of deciding whether the old one is stale (it is allowed to answer that from the HTTP cache for a day).
+	// Bump SWV whenever sw.js changes: the old registration is dropped and the new worker claims the page.
+	const SWV = '2026-12-07d';
+	navigator.serviceWorker.getRegistrations().then((regs) => {
+		for (const r of regs) if (r.active && !(r.active.scriptURL || '').includes(SWV)) r.unregister().catch(() => {});
+	}).catch(() => {});
+	navigator.serviceWorker.register('sw.js?v=' + SWV, { scope: './', updateViaCache: 'none' })
 		.then((reg) => {
 			reg.update().catch(() => {});
 			if (!crossOriginIsolated && !sessionStorage.getItem('coi')) { sessionStorage.setItem('coi', '1'); location.reload(); }
