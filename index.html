@@ -420,12 +420,22 @@ function showLauncher(detail) {
 	el.style.display = 'flex';
 }
 
-if (!crossOriginIsolated && 'serviceWorker' in navigator && location.protocol !== 'file:') {
-	// GitHub Pages cannot send COOP/COEP, so sw.js re-serves every response with them and the page reloads once
-	// into an isolated context. Hosts that can send headers (_worker.js, server.py) never get here.
-	navigator.serviceWorker.register('sw.js', { scope: './' })
-		.then(() => navigator.serviceWorker.ready)
-		.then(() => { if (!sessionStorage.getItem('coi')) { sessionStorage.setItem('coi', '1'); location.reload(); } })
+// Register the worker on EVERY load, not only when the page is not isolated yet. Registering only in that branch meant
+// the browser never checked sw.js again after the first visit, and a worker script is allowed to come from the HTTP cache
+// for up to 24 hours, so every change to sw.js stayed invisible: same 63%, same old mirror index, no matter what shipped.
+// updateViaCache:'none' forces a real fetch of sw.js each load, reg.update() installs it, and skipWaiting + claim in
+// sw.js hands over at once, so the page reloads once into the new worker.
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+	navigator.serviceWorker.addEventListener('controllerchange', () => {
+		if (sessionStorage.getItem('swReload') === '1') return;
+		sessionStorage.setItem('swReload', '1');
+		location.reload();
+	});
+	navigator.serviceWorker.register('sw.js', { scope: './', updateViaCache: 'none' })
+		.then((reg) => {
+			reg.update().catch(() => {});
+			if (!crossOriginIsolated && !sessionStorage.getItem('coi')) { sessionStorage.setItem('coi', '1'); location.reload(); }
+		})
 		.catch(() => {});
 }
 if (!crossOriginIsolated) {
