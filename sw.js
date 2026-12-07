@@ -27,7 +27,21 @@ const JSON_FILES = ['manifest.json', 'bootset.json', 'bootset_low.json'];
 let indexPromise = null;
 function getIndex() {
 	if (!indexPromise) {
-		indexPromise = fetch(MIRROR + 'index.json?v=' + Date.now(), { cache: 'no-store' })	// the mirror grows: never reuse an old index
+		// The mirror grows with every push, and raw.githubusercontent.com caches by path: a bare index.json (even with a
+		// query string) came back stale for minutes after each push, so the page kept reporting files that were already
+		// mirrored and kept stopping at 63%. Ask the GitHub API for the branch head and read the index at that commit:
+		// that URL never existed before, so it can never be served from a cache.
+		indexPromise = (async () => {
+			let url = MIRROR + 'index.json?v=' + Date.now();
+			try {
+				const b = await fetch('https://api.github.com/repos/' + ACCOUNT + '/' + REPO + '/branches/game-assets', { cache: 'no-store', headers: { Accept: 'application/vnd.github+json' } });
+				if (b.ok) {
+					const sha = ((await b.json()) || {}).commit;
+					if (sha && sha.sha) url = MIRROR.replace('/game-assets/', '/' + sha.sha + '/') + 'index.json';
+				}
+			} catch (e) { /* offline or rate limited: fall back to the branch URL */ }
+			return fetch(url, { cache: 'no-store' });
+		})()
 			.then((r) => (r.ok ? r.json() : null))
 			.catch(() => null);
 	}
