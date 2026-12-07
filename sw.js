@@ -22,6 +22,13 @@ const GITHUB = self.location.hostname.endsWith('.github.io');
 const ACCOUNT = GITHUB ? self.location.hostname.split('.')[0] : 'everyonesim';
 const REPO = GITHUB ? (self.location.pathname.split('/')[1] || 'portnumber5000') : 'portnumber5000';
 const MIRROR = 'https://raw.githubusercontent.com/' + ACCOUNT + '/' + REPO + '/game-assets/mirror/';
+// The mirror outgrew one repository (GitHub stops a repo near 5 GB), so chunks can live in a second one. The index
+// carries `bases` (one URL per repository) and `chunkBase` (which repository each chunk is in).
+const MIRROR2 = 'https://raw.githubusercontent.com/' + ACCOUNT + '/' + REPO + '-data/main/mirror/';
+const chunkUrl = (idx, ci) => {
+	const b = (idx && idx.chunkBase && idx.chunkBase[ci]) || 0;
+	return ((idx && idx.bases && idx.bases[b]) || (b === 1 ? MIRROR2 : MIRROR));
+};
 const JSON_FILES = ['manifest.json', 'bootset.json', 'bootset_low.json'];
 
 let indexPromise = null;
@@ -53,7 +60,7 @@ function getIndex() {
 // at 63% (and raw starts refusing bursts). One request per 4 MB instead.
 const SPAN = 4 * 1024 * 1024;
 const spanCache = new Map(), spanOrder = [];
-async function getSpan(name, idx) {
+async function getSpan(base, name, idx) {
 	const key = name + ':' + idx;
 	const hit = spanCache.get(key);
 	if (hit) {
@@ -63,7 +70,7 @@ async function getSpan(name, idx) {
 		return hit;
 	}
 	const start = idx * SPAN;
-	const r = await fetch(MIRROR + name, { headers: { Range: 'bytes=' + start + '-' + (start + SPAN - 1) } });
+	const r = await fetch(base + name, { headers: { Range: 'bytes=' + start + '-' + (start + SPAN - 1) } });
 	if (r.status !== 206 && r.status !== 200) throw new Error('chunk ' + name + ' HTTP ' + r.status);
 	let buf = new Uint8Array(await r.arrayBuffer());
 	if (r.status === 200 && buf.length > SPAN) buf = buf.subarray(start, start + SPAN);
@@ -73,13 +80,13 @@ async function getSpan(name, idx) {
 	return buf;
 }
 
-async function fetchChunk(name, off, len) {
+async function fetchChunk(name, off, len, base) {
 	const out = new Uint8Array(len);
 	let done = 0;
 	while (done < len) {
 		const abs = off + done;
 		const idx = Math.floor(abs / SPAN);
-		const span = await getSpan(name, idx);
+		const span = await getSpan(base || MIRROR, name, idx);
 		const from = abs - idx * SPAN;
 		const n = Math.min(len - done, span.length - from);
 		if (n <= 0) break;
@@ -117,7 +124,7 @@ async function readRange(idx, path, a, b) {
 	}
 	const bufs = new Map();
 	await Promise.all([...spans].map(async ([c, [lo, hi]]) => {
-		bufs.set(c, new Uint8Array(await fetchChunk(idx.chunks[c], lo, hi - lo + 1)));
+		bufs.set(c, new Uint8Array(await fetchChunk(idx.chunks[c], lo, hi - lo + 1, chunkUrl(idx, c))));
 	}));
 	for (const pc of pieces) {
 		const src = bufs.get(pc.chunk), from = pc.off - spans.get(pc.chunk)[0];
