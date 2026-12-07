@@ -401,7 +401,7 @@ async function dropOldCache() {
 			// keep sw.js: it is what makes this page cross-origin isolated, and a worker script fetched without COEP is
 			// refused by an isolated document
 			const u = r.active ? r.active.scriptURL : (r.waiting || r.installing || {}).scriptURL || '';
-			if (!/\/sw\.js$/.test(u)) await r.unregister();
+			if (!/\/sw\.js(\?.*)?$/.test(u)) await r.unregister();		// also match sw.js?v=... : unregistering it mid-boot kills isolation (3% stall)
 		}
 		if (window.caches) for (const k of await caches.keys()) if (k.startsWith('gamedata')) await caches.delete(k);
 	} catch (e) { console.warn('could not remove the old cache: ' + e); }
