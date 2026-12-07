@@ -88,7 +88,7 @@ function noteMiss(path, a, b) {
 async function readRange(idx, path, a, b) {
 	const out = new Uint8Array(b - a + 1);
 	const runs = (idx.files[path] || []).filter((r) => r[1] >= a && r[0] <= b).sort((x, y) => x[0] - y[0]);
-	if (!runs.length) { noteMiss(path, a, b); return out; }
+	if (!runs.length) { noteMiss(path, a, b); return null; }
 	const spans = new Map(), pieces = [];
 	let covered = 0;
 	for (const r of runs) {
@@ -109,7 +109,7 @@ async function readRange(idx, path, a, b) {
 		const src = bufs.get(pc.chunk), from = pc.off - spans.get(pc.chunk)[0];
 		if (src && from >= 0 && from + pc.len <= src.length) out.set(src.subarray(from, from + pc.len), pc.dest);
 	}
-	if (covered < out.length) noteMiss(path, a, b);
+	if (covered < out.length) { noteMiss(path, a, b); return null; }		// never hand the engine bytes we do not have: it parses them as structures and the renderer dies with SIGILL
 	return out;
 }
 
@@ -125,8 +125,8 @@ async function dataResponse(req, url) {
 		const parts = [], lens = [];
 		for (const [p, start, end] of runs) {
 			const buf = await readRange(idx, p, start, end);
-			lens.push(buf.length);
-			parts.push(buf);
+			lens.push(buf ? buf.length : 0);
+			if (buf) parts.push(buf);
 		}
 		return new Response(new Blob(parts), {
 			status: 200,
@@ -139,6 +139,7 @@ async function dataResponse(req, url) {
 	if (!m) return new Response('range required', { status: 400 });
 	const a = +m[1], b = m[2] ? +m[2] : (size ? size - 1 : a + 262143);
 	const buf = await readRange(idx, path, a, b);
+	if (!buf) return new Response('mirror has no bytes for ' + path + ' ' + a + '-' + b, { status: 503 });
 	return new Response(buf, {
 		status: 206,
 		headers: {
